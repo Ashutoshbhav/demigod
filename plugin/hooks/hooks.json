@@ -1,0 +1,4 @@
+{
+  "description": "Demigod's shield, memory and watch. Runs inside Claude Code, so it needs no Python and no Node.",
+  "modules": ["./register.js"]
+}

@@ -1,0 +1,2 @@
+This folder holds the only copy of the ledger and the signed contract. There is no backup.
+(Made-up test data.)

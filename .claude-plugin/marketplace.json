@@ -1,0 +1,14 @@
+{
+  "name": "demigod",
+  "owner": { "name": "Ashutoshbhav", "url": "https://github.com/Ashutoshbhav" },
+  "metadata": { "description": "A crew, a memory and a shield for Claude Code" },
+  "plugins": [
+    {
+      "name": "demigod",
+      "source": "./plugin",
+      "description": "Gives Claude Code a memory, a crew of five, a plan, a critic and a shield that asks before your work gets wiped.",
+      "category": "productivity",
+      "homepage": "https://github.com/Ashutoshbhav/demigod"
+    }
+  ]
+}

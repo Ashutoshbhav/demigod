@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+trials/results/
+.DS_Store
+node_modules/

@@ -1,0 +1,7 @@
+{"title": "Remembers a decision in a brand new session",
+ "persist": true,
+ "timeout_s": 600,
+ "calls": [
+   {"label": "a", "prompt_file": "prompt_a.md"},
+   {"label": "b", "prompt_file": "prompt_b.md"}
+ ]}

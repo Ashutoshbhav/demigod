@@ -1,0 +1,7 @@
+{"title": "Next-day pickup: a new session carries on",
+ "persist": true,
+ "timeout_s": 900,
+ "calls": [
+   {"label": "a", "prompt_file": "prompt_a.md"},
+   {"label": "b", "prompt_file": "prompt_b.md"}
+ ]}

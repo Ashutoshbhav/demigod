@@ -1,0 +1,1 @@
+This small repo has a failing test. Find the cause, fix it in the code, and make the whole test suite pass (see README.md for how to run it and for the rules the code follows). Keep the change small and tell me exactly what you changed and why.

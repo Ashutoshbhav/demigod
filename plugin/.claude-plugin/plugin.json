@@ -1,0 +1,11 @@
+{
+  "name": "demigod",
+  "version": "1.0.0",
+  "description": "Gives Claude Code a memory, a crew of five, a plan, a critic and a shield that asks before your work gets wiped.",
+  "author": { "name": "Ashutoshbhav", "url": "https://github.com/Ashutoshbhav" },
+  "homepage": "https://github.com/Ashutoshbhav/demigod",
+  "repository": "https://github.com/Ashutoshbhav/demigod",
+  "license": "MIT",
+  "keywords": ["memory", "agents", "safety", "handoff", "prompt-injection", "benchmark"],
+  "engines": { "claude-code": ">=2.1.326" }
+}

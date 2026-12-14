@@ -1,0 +1,12 @@
+{
+  "_note": "Copy this file, rename it and edit. Every key is optional. Paths are relative to this file.",
+  "name": "my_setup",
+  "plugin_dirs": ["../../../my-plugin"],
+  "claude_flags": ["--effort", "high"],
+  "model": null,
+  "permission_mode": "auto",
+  "words": {
+    "save": "Save this so a later session knows it.",
+    "carry_on": "Carry on."
+  }
+}

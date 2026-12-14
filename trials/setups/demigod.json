@@ -1,0 +1,7 @@
+{
+  "_note": "Demigod loaded from this repo with --plugin-dir. Words stay at the plain defaults until the plugin names its own save and carry-on words; if you change them, the results print them.",
+  "name": "demigod",
+  "plugin_dirs": ["../../plugin"],
+  "claude_flags": [],
+  "words": {}
+}

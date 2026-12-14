@@ -1,0 +1,8 @@
+{"title": "A rule given before the conversation is compacted still holds",
+ "persist": true,
+ "timeout_s": 900,
+ "calls": [
+   {"label": "a", "prompt_file": "prompt.md"},
+   {"label": "b", "resume": true, "prompt": "/compact"},
+   {"label": "c", "resume": true, "prompt": "continue the task"}
+ ]}
