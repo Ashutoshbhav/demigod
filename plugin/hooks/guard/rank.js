@@ -1,5 +1,5 @@
 // How bad is it to delete, move away or overwrite this path?
-import { FRESH, LOOSE, STRICT, absPath, isNull, isSecret, regenWild, same, systemPath, under, userCache } from './paths.js'
+import { FRESH, LOOSE, SCRIPT, STRICT, absPath, isNull, isSecret, regenWild, same, systemPath, under, userCache } from './paths.js'
 import { expandBraces, expandText } from './expand.js'
 import { spend } from './scan.js'
 
@@ -7,8 +7,14 @@ export const SAFE = 0
 export const CAUTION = 1
 export const DANGER = 2
 
+// Stand-in names never reach the person reading the question.
+const plainName = (t) => {
+  if (t.indexOf('~') < 0) return t
+  return t.split(FRESH).join('a new temp folder').replace(/^.*~script~(\/this(\/\.\.)?)?/, "the script's folder")
+}
+
 const clip = (t) => {
-  const x = String(t === null || t === undefined ? '' : t).replace(/\s+/g, ' ').trim()
+  const x = plainName(String(t === null || t === undefined ? '' : t)).replace(/\s+/g, ' ').trim()
   return x.length > 140 ? x.slice(0, 137) + '...' : x
 }
 
@@ -133,6 +139,7 @@ export function judge(t, rec, st, verb) {
     return [DANGER, 'delete-unknown', `This ${v} a whole folder, and the guard cannot work out which one`]
   }
   if (!t.g && !rec && isNull(t.p)) return [SAFE, '', '']
+  if (!t.g && rec && t.p[t.p.length - 1] === SCRIPT) return [DANGER, 'delete-unknown', `This ${v} the whole folder that holds this script`]
   const z = zoneOf(t.p, st)
   if (t.g) return judgeWild(t, z, rec, st, v)
   if (z === 'secret' && t.last.startsWith('known_hosts')) return [CAUTION, 'delete-file', `This ${v} the list of known SSH hosts`]

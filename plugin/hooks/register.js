@@ -55,7 +55,7 @@ async function judge($, e, at) {
     let text = ''
     try { text = await readOr($, full) } catch { continue }
     const inside = asCommand(text, kind)
-    const held = text && classify(inside.command, { ...ctx, shell: inside.shell })
+    const held = text && classify(inside.command, { ...ctx, shell: inside.shell, script: full })
     // The user is asked once per version of a script, not on every run.
     if (held && held.level === 'danger' && !allowed.has(full + '\n' + text)) {
       return { ...held, reason: 'The script ' + path + ' does this. ' + held.reason + (held.target ? ' Target: ' + held.target : ''), key: full + '\n' + text }

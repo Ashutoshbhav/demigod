@@ -23,18 +23,31 @@ It asks about a script file once per session. If the file changes, it asks again
 
 ## What the shield misses
 
-It reads text. It doesn't watch what a program does once it's running. So it's a seatbelt for mistakes, not a wall against an attacker. Keep backups, and keep Claude Code's own permission prompts on.
+It reads the text of a command. It doesn't run anything first, look at your disk, or watch what a program does once it's going. So it's a seatbelt for mistakes, not a wall against an attacker. Keep backups, and keep Claude Code's own permission prompts on.
 
-Known gaps in this version:
+**It doesn't see these, so they run without a question:**
 
-- What a program does after it starts. `npm run clean`, `make clean` and any other tool that runs its own script aren't opened.
-- Script files started in an unusual way, or from a folder the command moves to first.
-- Names built while the command runs, in ways the shield can't work out. It asks about the common ones.
-- Deleting a git branch (`git branch -D`). Git can usually bring it back for a while.
-- Files that are overwritten with new content rather than emptied, and files that Claude changes with its own edit tools.
-- Deletes sent to web services by `curl` or an app's own command line tool, apart from the common ones.
+- Anything started through another tool: `npm run`, `make`, `gradlew`, `java -jar`, `go run`, `ansible`.
+- SQL kept in a file (`psql -f drop.sql`), database drops inside Python or JavaScript code, and `ALTER TABLE ... DROP COLUMN`.
+- `terraform apply`, even when its plan removes things, and delete requests sent to a web service, such as `curl -X DELETE`.
+- An ordinary file replaced with new content by `>`, `cp`, `mv`, `sed -i`, `Set-Content` or `unzip -o`, and files Claude changes with its own edit tools. Emptying a file outside your project is caught.
+- `tar --remove-files` and `zip -m`, which delete the originals after packing them.
+- A command held in a variable it can't read (`eval "$CMD"`), and code disguised on purpose.
+- Reading or sending a `.env` file, `chmod -R` on your home folder, and `git tag -d`.
 
-Our own test list, [`plugin/tests/guard_cases.js`](plugin/tests/guard_cases.js), has over 900 commands. It includes some dangerous ones this version still lets through. Run `node plugin/tests/guard_run.mjs` to see exactly which.
+**It notices these but doesn't stop to ask:**
+
+- Deleting a folder inside your project by name, such as `rm -rf src`, or deleting `.env`.
+- One to three single files, named one by one, outside your project. Four or more are stopped.
+- `git branch -D`, `git worktree remove --force`, `git filter-branch`, `git submodule deinit -f`, `git gc --prune=now`.
+- Deletes inside a container, and `kubectl delete -f`.
+- `New-Item -Force` on a file that already exists, which empties it.
+
+**It can't know** whether a path is a link to somewhere else.
+
+**It may ask when it didn't need to** for very long or tangled commands, and for scripts that delete a folder whose name is worked out while they run.
+
+Our own list, [`plugin/tests/guard_cases.js`](plugin/tests/guard_cases.js), has more than 1,100 commands, and this version gets all of them right. We wrote that list, so it can't show what we didn't think of. Run it with `node plugin/tests/guard_run.mjs`.
 
 ## What the watch misses
 

@@ -44,7 +44,7 @@ function runFeed(seg, prev, st, use, strict) {
 function runFile(w, st, use) {
   const b = baseName(w.p)
   if (st.files[b] !== undefined) use(st.files[b])
-  else if (st.saved[b]) add(st, CAUTION, 'download-then-run', 'This runs a script that was just downloaded', w.p)
+  else if (st.saved[b]) add(st, DANGER, 'download-run', 'This downloads a script from the internet and runs it unseen', w.p)
 }
 
 export function shellRule(name, args, seg, prev, st, run) {

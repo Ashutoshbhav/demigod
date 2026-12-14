@@ -100,6 +100,7 @@ export function sqlRule(name, args, st, texts) {
   const t = args.map((w) => w.t)
   if (t.some((x) => x === ':memory:')) return
   if (name === 'redis-cli') sqlText(t.filter((x) => /^flush/i.test(x)).join(' '), st)
-  for (const x of t) sqlText(x, st)
+  // mysql -e"DROP ..." arrives as one word that starts with -e.
+  for (const x of t) sqlText(/^-[a-zA-Z][a-zA-Z]/.test(x) ? x.slice(2) : x, st)
   for (const x of texts) if (x) sqlText(x, st)
 }

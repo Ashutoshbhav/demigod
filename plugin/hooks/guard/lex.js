@@ -50,7 +50,7 @@ export function lex(s, mode) {
     w = null
   }
   const endSeg = (sep, end, next) => {
-    spend(60)
+    spend(100)
     endWord()
     redir = null
     if (seg.w.length || seg.redirs.length || seg.subs.length || sep === '(' || sep === ')') {

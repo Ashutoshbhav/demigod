@@ -98,7 +98,10 @@ export function makePlace(ctx) {
     const inAny = inWinTemp || temps.some((t) => under(root.p, t))
     temps = temps.filter((t) => !under(root.p, t) && !(inAny && windows && (t[1] === 'tmp' || (winTemp(t) && t.length === 6))))
   }
+  const file = str(c.script)
+  const at = file ? absPath(file + '/..') || absPath(cwd + '/' + file + '/..') : null
   return {
+    scriptDir: at ? at.show : root ? root.show.replace(/\/$/, '') + '/' + SCRIPT : null,
     cwd: absPath(cwd) ? absPath(cwd).show : null,
     home: home ? home.p : null,
     homeShow: home ? home.show : null,
@@ -112,6 +115,10 @@ export function makePlace(ctx) {
 
 // C:/Users/<anyone>/AppData/Local/Temp, or a folder inside it.
 const winTemp = (p) => p[1] === 'users' && p[3] === 'appdata' && p[4] === 'local' && p[5] === 'temp'
+
+// Stands for the folder a script file sits in, when the caller did not say
+// which file it is. It is taken to be one level below the project folder.
+export const SCRIPT = '~script~'
 
 // The folder name that stands for a fresh folder made by mktemp and friends.
 export const FRESH = '~fresh-temp~'

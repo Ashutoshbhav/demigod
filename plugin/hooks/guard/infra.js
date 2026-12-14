@@ -35,7 +35,9 @@ function kubernetes(args, flags, st) {
   if (w[0] !== 'delete' || flags.some((f) => /^--dry-run(=(client|server))?$/.test(f))) return
   const kinds = w.slice(1).flatMap((x, i) => (x.includes('/') ? [x.split('/')[0]] : i === 0 ? x.split(',') : []))
   const all = flags.some((f) => /^(--all|--all=true|-A|--all-namespaces)$/.test(f))
-  if (all || kinds.some((k) => BIG.test(k))) add(st, DANGER, 'infra-delete', LIVE, w.slice(1).join(' ') || '--all')
+  const listed = w.length === 1 && !args.some((x) => /^(-f|-k|-l|--filename|--kustomize|--selector|--raw)/.test(x.p))
+  if (listed) add(st, DANGER, 'infra-delete', 'This deletes whatever another command lists from a live system', '')
+  else if (all || kinds.some((k) => BIG.test(k))) add(st, DANGER, 'infra-delete', LIVE, w.slice(1).join(' ') || '--all')
   else add(st, CAUTION, 'infra-small', SMALL, w.slice(1).join(' '))
 }
 

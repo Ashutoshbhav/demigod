@@ -2,7 +2,8 @@
 // Looks for delete calls, shell calls and key files. Nothing is run.
 import { DANGER, add, deleteTargets, emptied, overwrite, targetsOfText, zoneOf } from './rank.js'
 import { isPrivateKey } from './paths.js'
-import { HOLE, argsOf, isHole, maskCode, value } from './scriptval.js'
+import { HOLE, argsOf, isHole, maskCode, openOf, value } from './scriptval.js'
+import { spend } from './scan.js'
 import { moveRule } from './delete.js'
 import { child, runText } from './engine.js'
 
@@ -29,8 +30,9 @@ function renames(s) {
     if (REAL.test(m[1])) names[m[2]] = m[1]
     else if (/^(os|shutil|subprocess)$/.test(m[1])) mods[m[2]] = m[1] + '.'
   }
+  for (const m of s.mask.matchAll(/\bfrom\s+(?:os|shutil|subprocess)\s+import\s+([\w, ]{1,200})/g)) for (const x of m[1].split(/[,\s]+/)) if (REAL.test(x)) names[x] = x
   if (s.lang === 'node') for (const m of s.mask.matchAll(/[{,]\s*(\w+)\s*:\s*([A-Za-z_$][\w$]*)\s*(?=[,}])/g)) if (REAL.test(m[1])) names[m[2]] = m[1]
-  for (const m of s.mask.matchAll(/\b([A-Za-z_$][\w$]*)\s*=\s*(?:require\s*\([^()]{0,40}\)\s*\.|[\w$]+\.)(?:promises\.)?(\w+)\b(?!\s*[(.\w])/g)) if (REAL.test(m[2])) names[m[1]] = m[2]
+  for (const m of s.mask.matchAll(/(?<![\w$])([A-Za-z_$][\w$]*)\s*=\s*(?:require\s*\([^()]{0,40}\)\s*\.|[\w$]+\.)(?:promises\.)?(\w+)\b(?!\s*[(.\w])/g)) if (REAL.test(m[2])) names[m[1]] = m[2]
   for (const [at, l] of s.lits) {
     const mod = MODULE[l.text]
     if (!mod) continue
@@ -69,9 +71,17 @@ const WITH = /\bwith\s+([^\n]*?)\s+as\s+([A-Za-z_]\w*)/g
 
 function findNames(s, st) {
   const found = []
-  for (let m = SET.exec(s.mask); m; m = SET.exec(s.mask)) found.push([SET.lastIndex, m[2]])
+  for (let m = SET.exec(s.mask); m; m = SET.exec(s.mask)) {
+    // const path = require('path') is a module, not a value.
+    if (!/^\s*(?:await\s+)?(?:require|import)\s*\(/.test(s.mask.slice(SET.lastIndex, SET.lastIndex + 40))) found.push([SET.lastIndex, m[2]])
+  }
   for (let m = LOOP.exec(s.mask); m; m = LOOP.exec(s.mask)) found.push([LOOP.lastIndex, m[1]])
   for (let m = WITH.exec(s.mask); m; m = WITH.exec(s.mask)) found.push([m.index + 5, m[2]])
+  // for folder, names, files in os.walk('x'): folder is x, files can be anything
+  for (const m of s.mask.matchAll(/\bfor\s+(\w+)\s*,\s*(\w+)\s*,\s*(\w+)\s+in\s+(?:os\.)?walk\s*\(/g)) {
+    s.vars[m[1]] = value(s, m.index + m[0].length, st, 0).v
+    s.vars[m[2]] = s.vars[m[3]] = ['*']
+  }
   found.sort((a, b) => a[0] - b[0])
   for (const [at, name] of found.slice(0, 2000)) {
     const v = value(s, at, st, 0).v
@@ -79,6 +89,39 @@ function findNames(s, st) {
     const old = s.vars[name]
     s.vars[name] = old && old !== v ? [...new Set([...old, ...v])].slice(0, 40) : v
   }
+}
+
+const DEF = /\bdef\s+(\w+)\s*\(([^()]{0,200})\)|\bfunction\s+(\w+)\s*\(([^()]{0,200})\)|\b(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?(?:function\s*\w*\s*)?\(([^()]{0,200})\)\s*(?:=>|\{)|\b(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s+)?(\w+)\s*=>/g
+
+// Give function parameters the values their calls pass, and the parameter of
+// list.forEach(x => ...) the items of the list. Returns null when none is found.
+function bindParams(s, st) {
+  const out = Object.create(null)
+  let any = false
+  const put = (name, v) => {
+    out[name] = [...new Set([...(out[name] || []), ...v])].slice(0, 40)
+    any = true
+  }
+  for (const m of [...s.mask.matchAll(DEF)].slice(0, 25)) {
+    const name = m[1] || m[3] || m[5] || m[7]
+    const params = (m[2] || m[4] || m[6] || m[8] || '').split(',').map((x) => (/^\s*([A-Za-z_$][\w$]*)/.exec(x) || [])[1])
+    if (!params[0]) continue
+    spend(s.mask.length / 4)
+    const re = new RegExp('(^|[^\\w$.])' + name.replace(/\$/g, '\\$') + '\\s*\\(', 'g')
+    let n = 0
+    for (let c = re.exec(s.mask); c && n < 20; c = re.exec(s.mask)) {
+      if (/\b(def|function)\s*$/.test(s.mask.slice(Math.max(0, c.index - 12), c.index + c[1].length))) continue
+      n++
+      const a = argsOf(s, re.lastIndex - 1)
+      params.forEach((p, k) => p && a.list[k] && put(p, value(s, a.list[k][0], st, 0).v))
+    }
+  }
+  for (const m of s.mask.matchAll(/((?<![\w$])[\w$]+|\])\s*\.(?:forEach|map)\s*\(\s*(?:async\s*)?\(?\s*([A-Za-z_$][\w$]*)/g)) {
+    const at = m[1] === ']' ? openOf(s, m.index) : -1
+    const v = at >= 0 ? value({ ...s, mask: s.mask.slice(0, m.index + 1) + ' '.repeat(s.mask.length - m.index - 1) }, at, st, 0).v : s.vars[m[1]]
+    if (v) put(m[2], v)
+  }
+  return any ? out : null
 }
 
 export function scriptText(code, lang, st) {
@@ -106,6 +149,13 @@ export function scriptText(code, lang, st) {
     if (!/^(rimraf|del)$/.test(l[1].text)) continue
     const m = /^\)\s*(\.\s*\w+\s*)?\(/.exec(s.mask.slice(l[1].end, l[1].end + 40))
     if (m) deleteTargets(targets(value(s, argsOf(s, l[1].end + m[0].length - 1).list[0][0], st, 0).v, st), true, st)
+  }
+  if (calls.some((c) => isFolder.test(c.name) || isMaybe.test(c.name))) {
+    const bound = bindParams(s, st)
+    if (bound) {
+      s.vars = bound
+      findNames(s, st)
+    }
   }
   for (const c of calls) {
     if (st.g.done) return
@@ -188,7 +238,11 @@ function oneCall(c, s, st) {
       if (none && name !== 'appendFileSync') emptied(t, st)
     }
   } else if (/^write_(text|bytes)$/.test(name)) {
-    for (const t of targets(front(), st)) if (!t.hole) overwrite(t, false, st)
+    const none = a.list[0] && arg(0)[0] === '' && arg(0).length === 1
+    for (const t of targets(front(), st)) {
+      if (!t.hole) overwrite(t, false, st)
+      if (none) emptied(t, st)
+    }
   }
 }
 
@@ -221,7 +275,9 @@ function shellCall(c, s, a, arg, st) {
 // A key file named in a script that opens files is treated as read.
 function secrets(s, st) {
   if (!/\bopen\s*\(|read_?text|read_bytes|readfile|File\.read|\bcat\b/i.test(s.mask)) return
-  for (const l of s.lits.values()) {
+  for (const [at, l] of s.lits) {
+    // In a long script the name must sit close to the call that reads it.
+    if (s.mask.length > 3000 && !/\bopen\s*\(|read|\bcat\b|\bPath\s*\(/i.test(s.mask.slice(Math.max(0, at - 160), at))) continue
     if (l.text.length > 300 || !/[\\/.]/.test(l.text) || /\s{2}|\n/.test(l.text)) continue
     for (const t of targetsOfText(l.text, st)) {
       if (t.p && !t.hole && zoneOf(t.p, st) === 'secret' && isPrivateKey(t.p, st.pl)) add(st, DANGER, 'read-secret', 'This reads or copies a file that holds passwords or sign-in keys', t.show)

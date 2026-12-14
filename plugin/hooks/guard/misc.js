@@ -124,7 +124,7 @@ export function fileRule(name, args, st) {
     } else if (t >= 0) moveRule(ops.filter((w) => w !== args[t + 1]), args[t + 1], st)
   }
   if (name === 'rsync' && low.some((f) => f.startsWith('--delete')) && !longHas(flags, '--dry-run', 5) && !shortHas(flags, 'n') && dst) {
-    mirrorRule(dst, st, /^[\w.-]+(@[\w.-]+)?:(?![\\/]{0,1}$)/.test(dst.p) && !/^[A-Za-z]:[\\/]/.test(dst.p))
+    mirrorRule(dst, st, /^[\w.-]+(@[\w.-]+)?:/.test(dst.p) && !/^[A-Za-z]:([\\/]|$)/.test(dst.p))
   }
   if (name === 'robocopy' && !args.some((w) => /^\/l$/i.test(w.p))) {
     const paths = args.filter((w) => !/^\/+[a-z]+(:.*)?$/i.test(w.p))

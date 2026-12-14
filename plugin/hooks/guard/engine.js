@@ -1,19 +1,68 @@
 // Walks a command line, one simple command at a time, and applies the rules.
 import { lex } from './lex.js'
 import { spend } from './scan.js'
-import { head, isAssign, normName, shortHas, splitArgs } from './words.js'
-import { expandBraces, expandText, val } from './expand.js'
-import { CAUTION, DANGER, add, emptied, overwrite, replaceProfile } from './rank.js'
+import { head, isAssign, normName } from './words.js'
+import { expandBraces, expandText } from './expand.js'
+import { DANGER, add, emptied, overwrite, replaceProfile, targetsOfText } from './rank.js'
 import { DELETERS, deletePiped, deleteRule, findRule, listRoots, wordTargets } from './delete.js'
 import { diskRule, fileRule, rareRule } from './misc.js'
 import { SQL_TOOLS, sqlRule } from './sql.js'
 import { gitRule } from './git.js'
 import { wordsValue } from './psval.js'
 import { PSHELLS, SCRIPTERS, SHELLS, shellRule } from './shells.js'
-import { scriptText } from './script.js'
 import { DOWNLOADERS, produce } from './pipe.js'
 
 const MAX_DEPTH = 12
+
+const both = (a, b) => ({ l: [...new Set([...a.l, ...b.l])].slice(0, 40), h: a.h || b.h })
+
+function setVar(st, name, v) {
+  st.vars[name] = v
+  if (st.seen) st.seen[name] = st.seen[name] ? both(st.seen[name], v) : v
+}
+
+// Every value the text gives to a variable, wherever it does so. A cleanup
+// function is often written above the line that sets the folder it deletes.
+function allValues(segs, st) {
+  const c = child(st)
+  c.seen = Object.create(null)
+  for (const g of segs) {
+    if (st.mode === 'ps') assignPs(g.w, c)
+    else {
+      const w = g.w[0] && /^(export|local|readonly|declare|typeset)$/.test(g.w[0].p) ? g.w.slice(1).filter((x) => isAssign(x.p)) : g.w
+      if (w.length && w.every((x) => isAssign(x.p))) assignSh(w, c)
+    }
+  }
+  return c.seen
+}
+
+const braces = (w) => w.reduce((n, x) => n + (x.q ? 0 : x.p === '{' ? 1 : x.p === '}' ? -1 : 0), 0)
+
+// Does this part open a function body? Returns the function's name.
+function functionName(segs, k) {
+  const w = segs[k].w
+  if (w[0] && w[0].p === 'function' && w[1]) return w[1].p
+  if (k > 1 && w[0] && w[0].p === '{' && segs[k - 1].sep === ')' && !segs[k - 1].w.length && segs[k - 2].sep === '(' && segs[k - 2].w.length) {
+    return segs[k - 2].w[segs[k - 2].w.length - 1].p
+  }
+  return ''
+}
+
+// What the calls of a function pass to it, for $1 and friends.
+function passed(segs, name, st) {
+  const l = []
+  let h = false
+  spend(segs.length * 4)
+  for (const g of segs) {
+    if (!g.w[0] || g.w[0].p !== name || g.sep === '(') continue
+    for (const x of g.w.slice(1)) {
+      const v = expandText(x.p, st)
+      l.push(...v.l)
+      h = h || v.h
+    }
+  }
+  return l.length ? { l: l.slice(0, 40), h } : null
+}
 
 // A copy of the state for nested text. Changes inside it do not leak out.
 export function child(st, mode) {
@@ -28,8 +77,19 @@ export function runText(text, st) {
   let start = true
   spend(text.length * 4)
   const segs = lex(text, st.mode)
+  const sh = st.mode === 'sh'
+  if (/\btrap\s|\(\)\s*\{|\bfunction\s/i.test(text)) st.all = allValues(segs, st)
+  const saved = { late: st.late, argv: st.argv }
+  let open = 0
   for (let k = 0; k < segs.length; k++) {
     if (st.g.done) return
+    const fn = sh && !open && st.all ? functionName(segs, k) : ''
+    if (fn) {
+      st.late = st.all
+      st.argv = passed(segs, fn, st) || st.argv
+      open = 1
+      if (braces(segs[k].w) === 0) open = 0
+    } else if (open) open += braces(segs[k].w)
     if (--st.g.left < 0) return add(st, DANGER, 'too-long', 'This command has too many parts for the guard to read', '')
     const seg = segs[k]
     if (start) prev = null
@@ -41,6 +101,7 @@ export function runText(text, st) {
     if (seg.sep === '(') stack.push({ cwd: st.cwd, alt: st.alt, vars: st.vars })
     else if (seg.sep === ')' && stack.length) Object.assign(st, stack.pop())
     if (seg.sep === '(') st.vars = Object.create(st.vars)
+    if (open <= 0 && !fn && st.late !== saved.late) Object.assign(st, saved)
   }
 }
 
@@ -76,11 +137,14 @@ function runStatement(seg, st, first) {
     const m = /^\(\s*\$([\w:]+)\s+in\s+([\s\S]*)\)$/i.exec(w[1].t)
     if (m) st.vars[m[1].toLowerCase()] = wordsValue((lex(m[2], 'ps')[0] || { w: [] }).w, st)
   }
+  const late = st.late
+  if (first === 'function') st.late = st.all
   for (let i = 0; i < w.length; i++) {
     if (w[i].block === null) continue
     runBlock(w[i].block, st)
     from = i + 1
   }
+  st.late = late
   const rest = w.slice(from)
   if (from && rest.length) return runSeg({ ...seg, w: rest, subs: [] }, null, st)
   return null
@@ -98,7 +162,7 @@ function assignPs(words, st) {
     rest = words[1].t === '=' || words[1].t === '+=' ? words.slice(2) : [{ ...words[1], t: words[1].t.replace(/^\+?=/, ''), p: words[1].p.replace(/^\+?=/, '') }, ...words.slice(2)]
   } else return null
   const name = m[1].toLowerCase().replace(/^(env|global|script|local|private):/, '')
-  st.vars[name] = rest.length && rest[0].block === null ? wordsValue(rest, st) : { l: [''], h: true }
+  setVar(st, name, rest.length && rest[0].block === null ? wordsValue(rest, st) : { l: [''], h: true })
   return rest
 }
 
@@ -107,13 +171,16 @@ function assignSh(words, st) {
     const at = w.p.indexOf('=')
     const name = w.p.slice(0, at).replace(/\+$/, '').toLowerCase()
     const raw = /^\w+=[A-Za-z]:\\/.test(w.t) ? w.t.slice(w.t.indexOf('=') + 1) : w.p.slice(at + 1)
-    st.vars[name] = expandText(raw, st)
+    setVar(st, name, expandText(raw, st))
   }
 }
 
 export function runWords(words, seg, prev, st, next) {
   const ps = st.mode === 'ps'
   if (ps) {
+    // param([string]$Out = 'out'): the defaults.
+    const pa = words[0] && /^param\(([\s\S]*)\)$/i.exec(words[0].t)
+    if (pa) for (const m of pa[1].matchAll(/\$(\w+)\s*=\s*("[^"]*"|'[^']*'|[\w./\\:-]+)/g)) setVar(st, m[1].toLowerCase(), expandText(m[2].replace(/^["']|["']$/g, ''), st))
     const rest = assignPs(words, st)
     if (rest) {
       if (!rest.length || rest[0].q0 || rest[0].t[0] === '$') return null
@@ -184,6 +251,12 @@ function resolveHead(h, st, seg, prev) {
 function dotNet(words, st) {
   for (const w of words) {
     if (w.q0 || !/delete|write|create/i.test(w.t)) continue
+    if (/\[scriptblock\]::create\(/i.test(w.t)) {
+      if (/\b(irm|iwr|curl|wget|invoke-webrequest|invoke-restmethod|downloadstring)\b/i.test(w.t)) return add(st, DANGER, 'download-run', 'This downloads a script from the internet and runs it unseen', '')
+      const text = /create\(\s*(['"])([\s\S]*)\1\s*\)$/i.exec(w.t)
+      if (text) runText(text[2], child(st, 'ps'))
+      continue
+    }
     // [IO.File]::WriteAllText('x', '') leaves an empty file behind.
     const e = /\[(?:system\.)?io\.file\]::(?:writeall(?:text|lines|bytes)\((.+?),\s*(?:''|""|\$null|\[string\]::empty|@\(\))|create(?:text)?\(([^,]+))\s*\)/i.exec(w.t)
     if (e) {
@@ -240,7 +313,7 @@ function dispatch(name, args, seg, prev, st, next) {
   const run = (text, mode) => runText(text, child(st, mode))
   if (name === 'sh-text') return run(args.map((w) => w.t).join(' '), 'sh')
   if (DELETERS.has(name)) return deleteRule(name, args, st, prev)
-  if (name === 'cd' || name === 'pushd' || name === 'chdir' || name === 'set-location' || name === 'sl') return changeDir(args, seg, st, next)
+  if (name === 'cd' || name === 'pushd' || name === 'chdir' || name === 'set-location' || name === 'sl' || name === 'push-location') return changeDir(args, seg, st, next)
   if (name === 'git') return gitRule(args, st, (t) => run(t, 'sh'))
   if (name === 'for' || name === 'select') return loopVar(args, st)
   if (name === 'set' && st.mode === 'sh' && args.some((w) => /^-[a-z]*e/.test(w.p))) {
@@ -272,6 +345,9 @@ function dispatch(name, args, seg, prev, st, next) {
   if (name === 'tee' && !args.some((w) => /^(-a|--append)$/.test(w.p)) && (seg.redirs.some((r) => r.op === '<' && r.w.p === '/dev/null') || (prev && prev.text === ''))) {
     for (const w of args) for (const t of wordTargets(w, st)) emptied(t, st)
   }
+  if (/^(set-content|sc|out-file)$/.test(name) && prev && prev.text === '') {
+    for (const t of wordTargets(args.find((w) => w.q0 || w.t[0] !== '-') || { t: 'x', p: 'x' }, st)) emptied(t, st)
+  }
   if (name === 'out-file' && !prev && !args.some((w) => /^-i/i.test(w.t))) {
     for (const t of wordTargets(args.find((w) => w.q0 || w.t[0] !== '-') || { t: 'x', p: 'x' }, st)) emptied(t, st)
   }
@@ -280,7 +356,7 @@ function dispatch(name, args, seg, prev, st, next) {
     for (const w of args) if (w.p.includes('=')) run(w.p.slice(w.p.indexOf('=') + 1))
     return
   }
-  if (name === 'trap') return args[0] && args[0].p[0] !== '-' ? run(args[0].p) : undefined
+  if (name === 'trap') return args[0] && args[0].p[0] !== '-' ? runText(args[0].p, { ...child(st), late: st.all }) : undefined
   if (name === 'eval') {
     if (seg.subs.some((s) => downloads(s.text, st))) return add(st, DANGER, 'download-run', 'This downloads a script from the internet and runs it unseen', '')
     run(args.map((w) => w.t).join(' '))
@@ -305,6 +381,10 @@ function dispatch(name, args, seg, prev, st, next) {
   }
   if (/^(%|foreach-object)$/.test(name) && args[0] && /^delete$/i.test(args[0].t)) deleteRule('remove-item', [], st, prev)
   if (st.files[name] !== undefined && isScript(name)) run(st.files[name])
+  else if (st.saved[name] && isScript(name)) add(st, DANGER, 'download-run', 'This downloads a script from the internet and runs it unseen', name)
+  if ((name === 'clear-content' || name === 'clc') && prev && prev.roots && !args.some((w) => w.q0 || w.t[0] !== '-')) {
+    for (const x of prev.roots.l) for (const t of targetsOfText(x, st)) emptied(t, st)
+  }
   diskRule(name, args, st)
   fileRule(name, args, st)
   rareRule(name, args, st)

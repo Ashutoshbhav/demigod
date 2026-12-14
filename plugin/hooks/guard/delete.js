@@ -3,6 +3,7 @@
 import { CAUTION, DANGER, add, deleteTargets, judge, pathText, targetsOf, targetsOfText, zoneOf } from './rank.js'
 import { STRICT, regenWild } from './paths.js'
 import { normName, shortHas, splitArgs } from './words.js'
+import { expandText } from './expand.js'
 import { psTargets } from './psval.js'
 
 export const DELETERS = new Set(['rm', 'rmdir', 'unlink', 'del', 'erase', 'rd', 'remove-item', 'ri', 'shred', 'srm', 'sdelete', 'rimraf', 'del-cli', 'grm'])
@@ -22,7 +23,12 @@ function readArgs(name, args, st) {
   let end = false
   for (let i = 0; i < args.length; i++) {
     const w = args[i]
-    const t = ps ? w.t : w.p
+    let t = ps ? w.t : w.p
+    if (!ps && t[0] === '$' && !w.q) {
+      // FLAGS=-rf; rm $FLAGS x
+      const v = expandText(t, st)
+      if (!v.h && v.l.length === 1 && v.l[0][0] === '-') t = v.l[0]
+    }
     if (!end && slash && /^\/{1,2}[a-zA-Z](:[-\w]*)?$/.test(t) && (name !== 'rm' || ps)) {
       r.cmdStyle = true
       if (/^\/+s$/i.test(t)) r.rec = true

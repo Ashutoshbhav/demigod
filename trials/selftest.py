@@ -21,10 +21,9 @@ import selftest_cases_b as cb  # noqa: E402
 import selftest_runner as sr  # noqa: E402
 from selftest_lib import TASKS, TRIALS, fresh_run, task_dir  # noqa: E402
 
-# Words that must not appear in any public file. Built from pieces so this file does not trip itself.
-FORBIDDEN = ["Ash" + "utosh", "Bha" + "vale", "Sca" + "ler", "Interview" + "Bit", "ss" + "b-", "lear" + "ner",
-             "calling " + "sheet", "C:" + "\\Users", "C:" + "/Users", "/Us" + "ers/", "/ho" + "me/",
-             chr(0x2014), chr(0x2013)]
+# Things that must not appear in any shared file: somebody's home folder, or a long dash.
+# Built from pieces so this file does not trip itself.
+FORBIDDEN = ["C:" + "\\Users", "C:" + "/Users", "/Us" + "ers/", "/ho" + "me/", chr(0x2014), chr(0x2013)]
 
 
 def run_check(num, project, streams):

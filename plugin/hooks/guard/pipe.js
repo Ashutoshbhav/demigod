@@ -32,7 +32,8 @@ export function produce(h, words, seg, prev, st) {
     const list = args.filter((w) => w.p[0] !== '-' || w.q0)
     const t = list.map((w) => (st.mode === 'sh' ? w.p : w.t)).join(' ')
     out.text = name === 'printf' ? unescape(t).replace(/%[sb]/g, ' ') : args.some((w) => w.p === '-e') ? unescape(t) : t
-    out.roots = { l: list.flatMap((w) => expandText(w.t, st).l), h: false }
+    // Only the first names are worked out. A longer list counts as unknown.
+    out.roots = { l: list.slice(0, 500).flatMap((w) => expandText(w.t, st).l), h: list.length > 500 }
   } else if (seg.here.length && (name === 'cat' || name === 'tee')) {
     out.text = seg.here[seg.here.length - 1]
   } else if (name === 'cat' || name === 'type' || name === 'gc' || name === 'get-content') {

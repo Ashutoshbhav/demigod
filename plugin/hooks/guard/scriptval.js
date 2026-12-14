@@ -1,7 +1,6 @@
 // Reads just enough Python, JavaScript, Perl, Ruby and PHP to find strings and
 // work out simple path expressions. Unknown parts become the HOLE mark.
 import { isDigit, isLetter, isWordChar, spend } from './scan.js'
-import { expandText } from './expand.js'
 import { FRESH } from './paths.js'
 
 export const HOLE = '\u0001'
@@ -103,7 +102,7 @@ const ENV = (name, st) => {
   return v && !v.h ? v.l : unknown()
 }
 
-const SAME = /^(str|string|abspath|realpath|normpath|fspath|expanduser|expandvars|path|purepath|posixpath|windowspath|resolve|normalize|normpath|glob|globsync|iglob|sync|expand_path|sorted|list|set|tuple|reversed|from|shellescape|quote|absolute)$/
+const SAME = /^(str|string|abspath|realpath|normpath|fspath|expanduser|expandvars|path|purepath|posixpath|windowspath|resolve|normalize|normpath|glob|globsync|iglob|sync|expand_path|sorted|list|set|tuple|reversed|from|shellescape|quote|absolute|fileurltopath)$/
 const KEEP = /^(resolve|absolute|expanduser|as_posix|strip|trim|tostring|rstrip|sort|filter|map|slice)$/
 
 function literal(l, s, st) {
@@ -143,6 +142,14 @@ export function value(s, i, st, depth) {
     } else return r
   }
   return r
+}
+
+// The opening bracket that belongs to the closing one at i, or -1.
+export function openOf(s, i) {
+  if (!s.close) s.close = pairs(s.mask)
+  if (!s.open) s.open = new Map([...s.close].map(([a, b]) => [b, a]))
+  const at = s.open.get(i)
+  return at === undefined ? -1 : at
 }
 
 // Split call arguments at top-level commas. Returns start indexes and ends.
@@ -197,12 +204,22 @@ function name(s, i, st, d) {
   const low = full.toLowerCase()
   const home = st.pl.homeShow ? [st.pl.homeShow] : unknown()
   if (/^(os|path)\.devnull$/.test(low)) return { v: ['/dev/null'], end: j }
+  // The script's own file and folder.
+  if (st.pl.scriptDir) {
+    if (low === '__dirname' || low === 'import.meta.dirname' || low === '__dir__') return { v: [st.pl.scriptDir], end: j }
+    if (low === '__file__' || low === '__filename' || low === 'import.meta.url' || low === 'import.meta.filename') return { v: [st.pl.scriptDir + '/this'], end: j }
+    const url = low === 'new' ? /^\s+(?:url\.)?URL\s*\(/.exec(m.slice(j, j + 30)) : null
+    if (url) {
+      const u = argsOf(s, j + url[0].length - 1)
+      if (u.list.length === 2 && /import\.meta\.url/.test(m.slice(u.list[1][0], u.list[1][1]))) return { v: value(s, u.list[0][0], st, d + 1).v.map((x) => st.pl.scriptDir + '/' + x), end: u.end + 1 }
+    }
+  }
   const env = /^(?:process\.env\.|\$env\.)(\w+)$/i.exec(full)
   if (env) return { v: ENV(env[1], st), end: j }
   const last = low.replace(/^.*(\.|::)/, '')
   // name.method(...) on a known variable
   const dot = full.lastIndexOf('.')
-  if (dot > 0 && s.vars[full.slice(0, dot).replace(/^\$/, '')]) return suffix(s, { v: s.vars[full.slice(0, dot).replace(/^\$/, '')], end: i + dot }, st, d)
+  if (dot > 0 && !/^(path|os|fs|shutil)$/.test(full.slice(0, dot)) && s.vars[full.slice(0, dot).replace(/^\$/, '')]) return suffix(s, { v: s.vars[full.slice(0, dot).replace(/^\$/, '')], end: i + dot }, st, d)
   if (m[j] === '[' || m[j] === '{') {
     const a = argsOf(s, j)
     const v = a.list.length ? value(s, a.list[0][0], st, d + 1).v : unknown()
@@ -242,11 +259,12 @@ function suffix(s, r0, st, d) {
     const j = r.end + m[0].length
     if (s.mask[j] !== '(') {
       if (word === 'parent') r = { v: r.v.map((x) => x + '/..'), end: j }
-      else if (word === 'path') r = { v: r.v, end: j }
+      else if (word === 'path' || word === 'pathname' || word === 'href') r = { v: r.v, end: j }
       else return { v: unknown(), end: j }
       continue
     }
     const a = argsOf(s, j)
+    if (/^(unlink|rmdir|write_text|write_bytes|open|rename|replace|touch)$/.test(word)) return r
     if (KEEP.test(word)) r = { v: r.v, end: a.end + 1 }
     else if (word === 'glob' || word === 'rglob' || word === 'joinpath' || word === 'with_name') {
       let v = word === 'with_name' ? r.v.map((x) => x + '/..') : r.v
@@ -260,4 +278,3 @@ function suffix(s, r0, st, d) {
 }
 
 export const isHole = (t) => t.indexOf(HOLE) >= 0
-export const fill = (t, st) => expandText(t.split(HOLE).join(''), st)

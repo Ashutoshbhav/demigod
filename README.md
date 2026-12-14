@@ -134,7 +134,7 @@ Found a hole? [SECURITY.md](SECURITY.md) says how to report it privately.
 
 ## Questions
 
-**Is it really godly?** It's five short helper files, four commands, one page of rules, and a shield of about 3,000 lines you can read. The godly part is what Claude does with it.
+**Is it really godly?** It's five short helper files, four commands, one page of rules, and a shield of about 3,500 lines you can read. The godly part is what Claude does with it.
 
 **Doesn't Claude Code already plan, remember and ask?** Yes, all three, and Demigod builds on them. It adds the reasons behind your decisions, a saved next step, a critic that starts fresh, a warning when a file tries to give orders, and a shield that reads inside the command. The trials let you see whether that changes anything for you.
 

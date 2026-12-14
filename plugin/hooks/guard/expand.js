@@ -26,9 +26,14 @@ export function baseVars(pl) {
   set(['claude_project_dir'], pl.rootShow)
   if (pl.homeShow) {
     set(['localappdata'], pl.homeShow + '/AppData/Local')
+    set(['profile'], pl.homeShow + '/Documents/PowerShell/profile.ps1')
     set(['appdata'], pl.homeShow + '/AppData/Roaming')
     set(['xdg_cache_home'], pl.homeShow + '/.cache')
     set(['xdg_config_home'], pl.homeShow + '/.config')
+  }
+  if (pl.scriptDir) {
+    set(['psscriptroot'], pl.scriptDir)
+    set(['pscommandpath'], pl.scriptDir + '/this')
   }
   set(['systemroot', 'windir'], 'C:/Windows')
   set(['systemdrive', 'homedrive'], 'C:')
@@ -43,17 +48,33 @@ function lookup(name, st) {
   else if (/^(global|script|local|private|using):/.test(k)) k = k.slice(k.indexOf(':') + 1)
   if (k === 'pwd' || (k === 'cd' && st.mode === 'cmd')) return st.cwd === null ? HOLE : val(st.cwd)
   if (k === '_' || k === 'psitem') return st.item || HOLE
-  return st.vars[k] || HOLE
+  const v = st.vars[k]
+  // Inside a function or a trap: use the value the script sets further down.
+  if (st.late && st.late[k] && (v === undefined || v === st.base[k])) return st.late[k]
+  return v || HOLE
 }
+
+const SELF = '["\']?\\$(?:0|\\{0\\}|BASH_SOURCE|\\{BASH_SOURCE(?:\\[0\\])?(?::-\\$0)?\\})["\']?'
+const OWN_DIR = new RegExp('^dirname (?:-- )?(?:' + SELF + '|["\']?\\$\\((?:readlink -f|realpath)(?: --)? ' + SELF + '\\)["\']?)$')
+const CD_PWD = /^cd (?:-P )?(?:-- )?(.+?)(?: ?&?> ?\/dev\/null(?: 2>&1)?)? ?(?:&&|;) ?pwd(?: -[PLW])?$/
 
 // Commands inside $(...) whose answer is known from the text alone.
 export function knownOutput(inner, st) {
+  spend(80 + inner.length)
   if (/^\$[\w.:]+$/.test(inner.trim())) return expandText(inner.trim(), st)
   const t = inner.trim().replace(/\s+/g, ' ').replace(/ 2>(\/dev\/null|&1)$/, '')
   if (/^(pwd( -[PLW])?|get-location|\(get-location\)\.path|cygpath -[uwma] \.)$/i.test(t)) return lookup('pwd', st)
+  if (OWN_DIR.test(t)) return st.pl.scriptDir ? val(st.pl.scriptDir) : HOLE
+  const cd = t.length < 500 ? CD_PWD.exec(t) : null
+  if (cd && !/[;|&]/.test(cd[1])) {
+    const v = expandText(cd[1].replace(/^["']|["']$/g, ''), st)
+    return v.h || /^([A-Za-z]:|[\\/])/.test(v.l[0]) || st.cwd === null ? v : val(v.l.map((x) => st.cwd + '/' + x))
+  }
   if (/^mktemp\b/.test(t) || /^new-temporaryfile/i.test(t)) return val(st.pl.tmpShow + '/' + FRESH)
   if (/^git rev-parse --show-toplevel$/.test(t)) return st.pl.rootShow ? val(st.pl.rootShow) : HOLE
   if (/^(date|id|whoami|hostname|uname|nproc|get-date|get-random|git rev-parse|git describe|uuidgen|basename)\b/i.test(t)) return val('0')
+  const doc = inner.length < 20000 ? /^\s*cat\s*<<-?\s*(['"]?)(\w+)\1[ \t]*\n([\s\S]*?)\n[ \t]*\2\s*$/.exec(inner) : null
+  if (doc) return val(doc[3])
   const b64 = /^echo (?:-n )?(["']?)([\w+/=]+)\1 ?\| ?base64 (?:-d|-D|--decode)$/.exec(t)
   if (b64) {
     const plain = decodeAscii(b64[2])
@@ -122,6 +143,13 @@ export function expandText(text, st) {
       end = k < 0 ? n : k + 1
       const m = /^([A-Za-z_][\w:]*)(:?[-?=].*|%\/)?$/.exec(body)
       v = m ? lookup(m[1], st) : HOLE
+      // ${NAME:-build} falls back to build.
+      const or = m && m[2] && v.h ? /^:?([-=])(.+)$/.exec(m[2]) : null
+      if (or && st.mode === 'sh') {
+        v = expandText(or[2].replace(/^["']|["']$/g, ''), st)
+        if (or[1] === '=') st.vars[m[1].toLowerCase()] = v
+      }
+      if (/^(0|BASH_SOURCE(\[0\])?)%\/\*$/.test(body) && st.pl.scriptDir) v = val(st.pl.scriptDir)
       if (m && m[2] === '%/') v = { l: v.l.map((x) => x.replace(/\/$/, '')), h: v.h }
     } else {
       let k = i + 1
@@ -129,7 +157,11 @@ export function expandText(text, st) {
         while (k < n && (isWordChar(t[k]) || (st.mode === 'ps' && t[k] === ':' && isWordChar(t[k + 1] || ' ')))) k++
         v = lookup(t.slice(i + 1, k), st)
         end = k
-        if (st.mode === 'ps') {
+        const me = st.mode === 'ps' ? /^\.MyCommand\.(Path|Definition|Source)\b/i.exec(t.slice(k, k + 30)) : null
+        if (me && st.pl.scriptDir && /^myinvocation$/i.test(t.slice(i + 1, k))) {
+          v = val(st.pl.scriptDir + '/this')
+          end += me[0].length
+        } else if (st.mode === 'ps') {
           const m = PS_PATHY.exec(t.slice(k))
           if (m) end += m[0].length
           else if (/^\.(Name|BaseName|Parent|Directory|DirectoryName)\b/.test(t.slice(k))) {

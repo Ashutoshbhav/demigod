@@ -1,6 +1,6 @@
 {
   "name": "demigod",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Gives Claude Code a memory, a crew of five, a plan, a critic and a shield that asks before your work gets wiped.",
   "author": { "name": "Ashutoshbhav", "url": "https://github.com/Ashutoshbhav" },
   "homepage": "https://github.com/Ashutoshbhav/demigod",
